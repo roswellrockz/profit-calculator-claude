@@ -243,6 +243,22 @@
     }
     .chip:hover { color: var(--on-dark); }
     .chip[aria-pressed="true"] { background: var(--on-dark); color: var(--ink); }
+    /* Year totals — shown under the chips while "This year" is selected. */
+    .years { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .years[hidden] { display: none; }
+    .year-btn {
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--on-dark-border);
+      font-size: 12.5px; font-weight: 600;
+      color: var(--on-dark-2);
+      text-align: left;
+      transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+    }
+    .year-btn span { display: block; font-family: var(--font-mono); font-size: 14px; color: var(--on-dark); }
+    .year-btn:hover { background: var(--on-dark-fill); }
+    .year-btn[aria-pressed="true"] { background: var(--on-dark-fill); border-color: var(--on-dark); color: var(--on-dark); }
+    .year-btn:focus-visible { outline-color: var(--on-dark); }
     .hero-label {
       font-size: 11px; font-weight: 700;
       letter-spacing: .12em; text-transform: uppercase;
@@ -1080,8 +1096,9 @@
           <button class="chip" data-range="today" aria-pressed="false" type="button">Today</button>
           <button class="chip" data-range="week" aria-pressed="false" type="button">7 days</button>
           <button class="chip" data-range="month" aria-pressed="true" type="button">This month</button>
-          <button class="chip" data-range="all" aria-pressed="false" type="button">All time</button>
+          <button class="chip" data-range="year" aria-pressed="false" type="button">This year</button>
         </div>
+        <div class="years" id="snap-years" role="group" aria-label="Year" hidden></div>
         <div class="hero-label" id="snap-label">Net profit · this month</div>
         <div class="hero-value" id="snap-profit">£0.00</div>
         <div class="hero-meta">
@@ -1462,6 +1479,7 @@
       ui: {
         screen: 'home',       // 'home' | 'add' | 'sales'
         snapRange: 'month',   // period shown in the headline band
+        snapYear: null,       // year picked under "This year"; null = the current year
         platform: 'ebay',
         view: 'all',
         range: 'all',
@@ -1826,13 +1844,17 @@
 
     function renderSnapshot() {
       const range = state.ui.snapRange;
-      const subset = state.sales.filter((s) => inRange(s.date, range));
+      const year = state.ui.snapYear || String(new Date().getFullYear());
+      const subset = state.sales.filter((s) =>
+        range === 'year' ? s.date.slice(0, 4) === year : inRange(s.date, range)
+      );
       const agg = aggregate(subset);
-      const rangeLabel = RANGE_LABELS[range] || RANGE_LABELS.all;
+      const rangeLabel = range === 'year' ? year : RANGE_LABELS[range];
 
       $$('.chip[data-range]').forEach((c) =>
         c.setAttribute('aria-pressed', String(c.dataset.range === range))
       );
+      renderYears(range === 'year', year);
       $('#snap-label').textContent = `Net profit · ${rangeLabel}`;
 
       $('#snap-revenue').textContent = fmtGBP(agg.revenue);
@@ -1856,7 +1878,19 @@
       $('#split-bar-vinted').style.flex = `${Math.max(vinted, 0)} 0 0`;
     }
 
-    const RANGE_LABELS = { today: 'today', week: 'last 7 days', month: 'this month', all: 'all time' };
+    const RANGE_LABELS = { today: 'today', week: 'last 7 days', month: 'this month' };
+
+    /* One button per calendar year with its net profit, newest first. */
+    function renderYears(visible, selected) {
+      const wrap = $('#snap-years');
+      wrap.hidden = !visible;
+      if (!visible) return;
+      const years = new Set([String(new Date().getFullYear()), ...state.sales.map((s) => s.date.slice(0, 4))]);
+      wrap.innerHTML = [...years].sort().reverse().map((y) => {
+        const { profit } = aggregate(state.sales.filter((s) => s.date.slice(0, 4) === y));
+        return `<button class="year-btn" data-year="${esc(y)}" aria-pressed="${y === selected}" type="button">${esc(y)}<span>${fmtGBP(profit)}</span></button>`;
+      }).join('');
+    }
 
     const fmtWholeGBP = (n) =>
       new Intl.NumberFormat('en-GB', {
@@ -2600,8 +2634,16 @@
       $$('.chip[data-range]').forEach((chip) => {
         chip.addEventListener('click', () => {
           state.ui.snapRange = chip.dataset.range;
+          state.ui.snapYear = null;
           renderSnapshot();
         });
+      });
+      $('#snap-years').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-year]');
+        if (!btn) return;
+        state.ui.snapYear = btn.dataset.year;
+        renderSnapshot();
+        $(`#snap-years [data-year="${state.ui.snapYear}"]`)?.focus(); // re-render replaced the button
       });
 
       // Screen navigation (top bar on wide screens, bottom bar on a phone)
