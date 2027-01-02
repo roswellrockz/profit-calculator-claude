@@ -1765,6 +1765,7 @@
      * ========================================================================= */
     function inRange(dateStr, range) {
       if (range === 'all') return true;
+      if (/^\d{4}$/.test(range)) return dateStr.slice(0, 4) === range; // a specific year, e.g. '2026'
       const d = new Date(dateStr);
       if (Number.isNaN(d.getTime())) return false;
       const now = new Date();
@@ -2026,7 +2027,20 @@
       showScreen('sales');
     }
 
+    /* Lists every year that has sales in the date menu, newest first. */
+    function renderYearOptions() {
+      const sel = $('#filter-range');
+      const years = new Set(state.sales.map((s) => s.date.slice(0, 4)));
+      // Keep the chosen year listed even if its last sale has just been deleted
+      if (/^\d{4}$/.test(state.ui.range)) years.add(state.ui.range);
+      $$('option[data-year]', sel).forEach((o) => o.remove());
+      $('option[value="custom"]', sel).insertAdjacentHTML('beforebegin',
+        [...years].sort().reverse().map((y) => `<option value="${esc(y)}" data-year>${esc(y)}</option>`).join(''));
+      sel.value = state.ui.range;
+    }
+
     function renderHistory() {
+      renderYearOptions();
       const filtered = filterSales();
       const agg = aggregate(filtered);
 
